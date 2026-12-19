@@ -1,4 +1,4 @@
-import { Schema, model, models, type HydratedDocument, type InferSchemaType } from "mongoose";
+import mongoose, { Schema, model, type HydratedDocument, type InferSchemaType } from "mongoose";
 
 const categorySchema = new Schema(
   {
@@ -12,5 +12,5 @@ const categorySchema = new Schema(
 export type Category = InferSchemaType<typeof categorySchema>;
 export type CategoryDoc = HydratedDocument<Category>;
 
-export const CategoryModel =
-  models.Category ?? model("Category", categorySchema);
+const categoryModel = model("Category", categorySchema);
+export const CategoryModel = (mongoose.models.Category as typeof categoryModel) ?? categoryModel;

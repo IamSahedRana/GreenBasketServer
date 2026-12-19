@@ -1,7 +1,6 @@
-import {
+import mongoose, {
   Schema,
   model,
-  models,
   type HydratedDocument,
   type InferSchemaType,
 } from "mongoose";
@@ -39,4 +38,5 @@ productSchema.pre("validate", function () {
 export type Product = InferSchemaType<typeof productSchema>;
 export type ProductDoc = HydratedDocument<Product>;
 
-export const ProductModel = models.Product ?? model("Product", productSchema);
+const productModel = model("Product", productSchema);
+export const ProductModel = (mongoose.models.Product as typeof productModel) ?? productModel;

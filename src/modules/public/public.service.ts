@@ -96,7 +96,7 @@ export async function listProducts(query: ProductQuery) {
 
 export async function getProductById(id: string) {
   if (!isObjectId(id)) throw new AppError(404, "Product not found.");
-  const product = await ProductModel.findOne({ _id: id, isDeleted: false })
+  const product = await ProductModel.findOne({ _id: id, isDeleted: false } as never)
     .populate("storeId", "name slug isActive")
     .populate("categoryId", "name slug")
     .lean();
@@ -108,7 +108,7 @@ export async function getProductById(id: string) {
     _id: { $ne: product._id },
     categoryId: (product.categoryId as unknown as { _id: unknown })._id,
     isDeleted: false,
-  })
+  } as never)
     .sort({ createdAt: -1 })
     .limit(4)
     .populate("storeId", "name slug")

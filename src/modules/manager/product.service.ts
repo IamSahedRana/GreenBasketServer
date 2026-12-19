@@ -1,11 +1,11 @@
 import { AppError } from "../../lib/errors.js";
 import { toProductDTO } from "../../lib/product-dto.js";
 import { CategoryModel } from "../../models/category.model.js";
-import { ProductModel } from "../../models/product.model.js";
+import { ProductModel, type ProductUnit } from "../../models/product.model.js";
 
 type ProductInput = {
   name: string; description: string; categoryId: string; image: string;
-  unit: string; price: number; discountPrice?: number | null; stock: number;
+  unit: ProductUnit; price: number; discountPrice?: number | null; stock: number;
 };
 
 async function ensureCategory(categoryId: string) {

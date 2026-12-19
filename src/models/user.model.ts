@@ -1,4 +1,4 @@
-import { Schema, model, models } from "mongoose";
+import mongoose, { Schema, model } from "mongoose";
 
 const userSchema = new Schema(
   {
@@ -13,4 +13,5 @@ const userSchema = new Schema(
   { collection: "user", timestamps: true },
 );
 
-export const UserModel = models.User ?? model("User", userSchema);
+const userModel = model("User", userSchema);
+export const UserModel = (mongoose.models.User as typeof userModel) ?? userModel;
