@@ -7,6 +7,17 @@ type Schemas = {
   params?: ZodTypeAny;
 };
 
+function setValidated(req: Request, key: "body" | "query" | "params", value: unknown) {
+  const target = req[key] as unknown;
+  if (target && typeof target === "object") {
+    const obj = target as Record<string, unknown>;
+    for (const k of Object.keys(obj)) delete obj[k];
+    Object.assign(obj, value as Record<string, unknown>);
+    return;
+  }
+  Object.defineProperty(req, key, { value, writable: true, configurable: true, enumerable: true });
+}
+
 export function validate(schemas: Schemas) {
   return (req: Request, res: Response, next: NextFunction) => {
     const errors: string[] = [];
@@ -23,7 +34,7 @@ export function validate(schemas: Schemas) {
         continue;
       }
 
-      req[key] = result.data;
+      setValidated(req, key, result.data);
     }
 
     if (errors.length > 0) {
