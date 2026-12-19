@@ -1,10 +1,13 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { toNodeHandler } from "better-auth/node";
 import { env } from "./config/env.js";
+import { auth } from "./lib/auth.js";
 import { ensureDb } from "./middleware/ensure-db.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFound } from "./middleware/not-found.js";
+import { apiRouter } from "./routes/index.js";
 
 const app = express();
 
@@ -19,7 +22,7 @@ app.use(
   }),
 );
 
-// Better Auth handler will be mounted here before express.json().
+app.all("/api/auth/*splat", toNodeHandler(auth));
 
 app.use(express.json({ limit: "1mb" }));
 app.use(ensureDb);
@@ -27,6 +30,8 @@ app.use(ensureDb);
 app.get("/api/health", (_req, res) => {
   res.json({ success: true, data: { status: "ok" } });
 });
+
+app.use("/api", apiRouter);
 
 app.use(notFound);
 app.use(errorHandler);

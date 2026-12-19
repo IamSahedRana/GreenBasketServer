@@ -1,0 +1,18 @@
+import { Router } from "express";
+import { adminCategoryRouter } from "../modules/admin/category.routes.js";
+import { adminStoreRouter } from "../modules/admin/store.routes.js";
+import { adminManagerRouter } from "../modules/admin/manager.routes.js";
+import { managerProductRouter } from "../modules/manager/product.routes.js";
+import { managerStoreRouter } from "../modules/manager/store.routes.js";
+import { publicRouter } from "../modules/public/public.routes.js";
+import { uploadRouter } from "../modules/uploads/upload.routes.js";
+
+export const apiRouter = Router();
+
+apiRouter.use("/", publicRouter);
+apiRouter.use("/admin/categories", adminCategoryRouter);
+apiRouter.use("/admin/stores", adminStoreRouter);
+apiRouter.use("/admin/managers", adminManagerRouter);
+apiRouter.use("/manager/products", managerProductRouter);
+apiRouter.use("/manager/store", managerStoreRouter);
+apiRouter.use("/uploads", uploadRouter);
