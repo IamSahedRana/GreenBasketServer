@@ -1,4 +1,4 @@
-import mongoose from "mongoose";
+﻿import mongoose from "mongoose";
 import { AppError } from "../../lib/errors.js";
 import { toProductDTO } from "../../lib/product-dto.js";
 import { CategoryModel } from "../../models/category.model.js";
@@ -44,17 +44,23 @@ type ProductQuery = {
 
 export async function listProducts(query: ProductQuery) {
   const activeStores = await StoreModel.find({ isActive: true }, { _id: 1 }).lean();
-  const activeStoreIds = activeStores.map((s) => s._id);
-  const filter: Record<string, unknown> = { isDeleted: false, storeId: { $in: activeStoreIds } };
+  const activeStoreIds = new Set(activeStores.map((s) => String(s._id)));
+  const filter: Record<string, unknown> = { isDeleted: false, storeId: { $in: [...activeStoreIds] } };
 
   if (query.q) filter.name = { $regex: escapeRx(query.q), $options: "i" };
   if (query.category) {
-    filter.categoryId = isObjectId(query.category) ? query.category : (await CategoryModel.findOne({ slug: query.category }, { _id: 1 }).lean())?._id;
-    if (!filter.categoryId) return { data: [], meta: { page: 1, limit: query.limit, total: 0, totalPages: 1 } };
+    const cat = isObjectId(query.category)
+      ? await CategoryModel.findById(query.category, { _id: 1 }).lean()
+      : await CategoryModel.findOne({ slug: query.category }, { _id: 1 }).lean();
+    if (!cat) return { data: [], meta: { page: 1, limit: query.limit, total: 0, totalPages: 1 } };
+    filter.categoryId = cat._id;
   }
   if (query.store) {
-    filter.storeId = isObjectId(query.store) ? query.store : (await StoreModel.findOne({ slug: query.store, isActive: true }, { _id: 1 }).lean())?._id;
-    if (!filter.storeId) return { data: [], meta: { page: 1, limit: query.limit, total: 0, totalPages: 1 } };
+    const st = isObjectId(query.store)
+      ? await StoreModel.findOne({ _id: query.store, isActive: true }, { _id: 1 }).lean()
+      : await StoreModel.findOne({ slug: query.store, isActive: true }, { _id: 1 }).lean();
+    if (!st) return { data: [], meta: { page: 1, limit: query.limit, total: 0, totalPages: 1 } };
+    filter.storeId = st._id;
   }
   if (query.minPrice !== undefined || query.maxPrice !== undefined) {
     const price: Record<string, number> = {};
@@ -68,27 +74,33 @@ export async function listProducts(query: ProductQuery) {
   const sort: Record<string, 1 | -1> =
     query.sort === "price_asc" ? { effectivePrice: 1, createdAt: -1 }
     : query.sort === "price_desc" ? { effectivePrice: -1, createdAt: -1 }
-    : query.sort === "discount" ? { createdAt: -1 }
     : { createdAt: -1 };
 
   const total = await ProductModel.countDocuments(filter);
   const totalPages = Math.max(1, Math.ceil(total / query.limit));
   const page = Math.min(query.page, totalPages);
 
-  let products = await ProductModel.find(filter)
-    .sort(sort)
-    .skip((page - 1) * query.limit)
-    .limit(query.limit)
-    .populate("storeId", "name slug")
-    .populate("categoryId", "name slug")
-    .lean();
-
+  let products;
   if (query.sort === "discount") {
-    products = [...products].sort((a, b) => {
-      const da = a.discountPrice != null ? (a.price - a.discountPrice) / a.price : 0;
-      const db = b.discountPrice != null ? (b.price - b.discountPrice) / b.price : 0;
-      return db - da;
-    });
+    products = await ProductModel.aggregate([
+      { $match: filter },
+      { $addFields: { discountPct: { $cond: [{ $gt: ["$discountPrice", null] }, { $divide: [{ $subtract: ["$price", "$discountPrice"] }, "$price"] }, 0] } } },
+      { $sort: { discountPct: -1, createdAt: -1 } },
+      { $skip: (page - 1) * query.limit },
+      { $limit: query.limit },
+      { $lookup: { from: "stores", localField: "storeId", foreignField: "_id", as: "storeId", pipeline: [{ $project: { name: 1, slug: 1 } }] } },
+      { $unwind: "$storeId" },
+      { $lookup: { from: "categories", localField: "categoryId", foreignField: "_id", as: "categoryId", pipeline: [{ $project: { name: 1, slug: 1 } }] } },
+      { $unwind: "$categoryId" },
+    ]);
+  } else {
+    products = await ProductModel.find(filter)
+      .sort(sort)
+      .skip((page - 1) * query.limit)
+      .limit(query.limit)
+      .populate("storeId", "name slug")
+      .populate("categoryId", "name slug")
+      .lean();
   }
 
   return { data: products.map((p) => toProductDTO(p as never)), meta: { page, limit: query.limit, total, totalPages } };
@@ -96,7 +108,7 @@ export async function listProducts(query: ProductQuery) {
 
 export async function getProductById(id: string) {
   if (!isObjectId(id)) throw new AppError(404, "Product not found.");
-  const product = await ProductModel.findOne({ _id: id, isDeleted: false } as never)
+  const product = await ProductModel.findOne({ _id: id, isDeleted: false })
     .populate("storeId", "name slug isActive")
     .populate("categoryId", "name slug")
     .lean();
@@ -104,10 +116,12 @@ export async function getProductById(id: string) {
   const store = product.storeId as unknown as { _id: unknown; name: string; slug: string; isActive?: boolean };
   if (store?.isActive === false) throw new AppError(404, "Product not found.");
 
+  const activeStores = await StoreModel.find({ isActive: true }, { _id: 1 }).lean();
   const related = await ProductModel.find({
     _id: { $ne: product._id },
     categoryId: (product.categoryId as unknown as { _id: unknown })._id,
     isDeleted: false,
+    storeId: { $in: activeStores.map((s) => s._id) },
   } as never)
     .sort({ createdAt: -1 })
     .limit(4)
@@ -117,3 +131,4 @@ export async function getProductById(id: string) {
 
   return { ...toProductDTO(product as never), related: related.map((p) => toProductDTO(p as never)) };
 }
+
