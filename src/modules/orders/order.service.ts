@@ -1,12 +1,17 @@
-﻿import mongoose from "mongoose";
+import mongoose from "mongoose";
+import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 import { makeOrderNumber } from "../../lib/order-number.js";
 import { fromCents, toCents } from "../../lib/money.js";
 import { calculateTotals } from "../../lib/pricing.js";
+import { getStripe } from "../../lib/stripe.js";
 import { CartModel } from "../../models/cart.model.js";
 import { OrderModel } from "../../models/order.model.js";
 import { ProductModel } from "../../models/product.model.js";
 import { StoreModel } from "../../models/store.model.js";
+import { TransactionModel } from "../../models/transaction.model.js";
+import { UserModel } from "../../models/user.model.js";
+import { releaseStaleOnlineOrders } from "../payments/payments.service.js";
 
 type CreateOrderInput = {
   name: string;
@@ -15,10 +20,32 @@ type CreateOrderInput = {
   paymentMethod: "cod" | "stripe";
 };
 
+function mapOrder(o: Record<string, unknown>) {
+  const items = ((o.items as Array<Record<string, unknown>>) ?? []).map((i) => ({
+    ...i,
+    lineTotal: fromCents(toCents(Number(i.price)) * Number(i.quantity)),
+  }));
+  return {
+    _id: o._id,
+    orderNumber: o.orderNumber,
+    store: { _id: o.storeId, name: o.storeName },
+    items,
+    subtotal: o.subtotal,
+    discount: o.discount,
+    deliveryCharge: o.deliveryCharge,
+    total: o.total,
+    delivery: o.delivery,
+    paymentMethod: o.paymentMethod,
+    paymentStatus: o.paymentStatus,
+    orderStatus: o.orderStatus,
+    statusHistory: o.statusHistory,
+    refundNeeded: o.refundNeeded,
+    createdAt: o.createdAt,
+  };
+}
+
 export async function createOrder(userId: string, input: CreateOrderInput) {
-  if (input.paymentMethod === "stripe") {
-    throw new AppError(400, "Online payment is coming soon");
-  }
+  await releaseStaleOnlineOrders(userId);
 
   const cart = await CartModel.findOne({ userId }).lean();
   if (!cart || cart.items.length === 0) {
@@ -36,7 +63,6 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
     throw new AppError(400, "This store is not available.");
   }
 
-  // Validate all items are purchasable
   for (const item of cart.items) {
     const product = byId.get(String(item.productId));
     if (!product || product.isDeleted) {
@@ -73,11 +99,15 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
     }),
   );
 
-  const session = await mongoose.startSession();
-  try {
-    let orderId = "";
-    let orderNumber = "";
+  if (input.paymentMethod === "stripe" && toCents(totals.total) < 50) {
+    throw new AppError(400, "Online payment requires a minimum total of $0.50.");
+  }
 
+  const isStripe = input.paymentMethod === "stripe";
+  const session = await mongoose.startSession();
+  let orderId = "";
+  let orderNumber = "";
+  try {
     await session.withTransaction(async () => {
       for (const item of orderItems) {
         const result = await ProductModel.updateOne(
@@ -92,7 +122,6 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
         }
       }
 
-      // create order with unique orderNumber retry
       let created = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         orderNumber = makeOrderNumber();
@@ -109,7 +138,7 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
                 delivery: { name: input.name, phone: input.phone, address: input.address },
                 paymentMethod: input.paymentMethod,
                 paymentStatus: "unpaid",
-                awaitingPayment: false,
+                awaitingPayment: isStripe,
                 orderStatus: "pending",
                 statusHistory: [{ status: "pending", at: new Date(), note: "Order placed" }],
                 stockRestored: false,
@@ -128,14 +157,114 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
       }
       if (!created) throw new AppError(500, "Could not create order. Please try again.");
 
-      await CartModel.deleteOne({ userId }, { session });
+      if (!isStripe) {
+        await CartModel.deleteOne({ userId }, { session });
+      }
+
       orderId = String(created._id);
       orderNumber = created.orderNumber;
     });
-
-    return { orderId, orderNumber };
   } finally {
     await session.endSession();
+  }
+
+  if (!isStripe) {
+    return { orderId, orderNumber };
+  }
+
+  const user = await UserModel.findById(userId, { name: 1, email: 1 }).lean();
+  const customerEmail = user?.email ?? undefined;
+  const customerName = user?.name ?? input.name;
+
+  try {
+    const stripe = getStripe();
+    const checkout = await stripe.checkout.sessions.create({
+      mode: "payment",
+      line_items: [
+        ...orderItems.map((item) => ({
+          price_data: {
+            currency: "usd",
+            unit_amount: toCents(item.price),
+            product_data: {
+              name: item.name,
+              ...(item.image.startsWith("https://") ? { images: [item.image] } : {}),
+            },
+          },
+          quantity: item.quantity,
+        })),
+        ...(totals.deliveryCharge > 0
+          ? [
+              {
+                price_data: {
+                  currency: "usd",
+                  unit_amount: toCents(totals.deliveryCharge),
+                  product_data: { name: "Delivery" },
+                },
+                quantity: 1,
+              },
+            ]
+          : []),
+      ],
+      client_reference_id: orderId,
+      ...(customerEmail ? { customer_email: customerEmail } : {}),
+      metadata: { orderId, orderNumber },
+      payment_intent_data: { metadata: { orderId, orderNumber } },
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+      success_url: `${env.CLIENT_URL}/payment/success?order=${orderId}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${env.CLIENT_URL}/payment/cancel?order=${orderId}`,
+    });
+
+    if (!checkout.url) {
+      throw new Error("Missing checkout url");
+    }
+
+    await TransactionModel.create({
+      tranId: checkout.id,
+      orderId,
+      orderNumber,
+      customerId: userId,
+      customerName,
+      customerEmail: customerEmail ?? "",
+      storeId: cart.storeId,
+      amount: totals.total,
+      currency: "usd",
+      method: "stripe",
+      status: "pending",
+    });
+
+    return { orderId, orderNumber, paymentUrl: checkout.url };
+  } catch (err) {
+    console.error("Stripe checkout creation failed", err);
+    await cancelUnpaidStripeOrder(orderId);
+    throw new AppError(502, "Could not start the payment. Please try again.");
+  }
+}
+
+async function cancelUnpaidStripeOrder(orderId: string) {
+  const dbSession = await mongoose.startSession();
+  try {
+    await dbSession.withTransaction(async () => {
+      const order = await OrderModel.findById(orderId).session(dbSession);
+      if (!order || !order.awaitingPayment || order.stockRestored) return;
+      order.orderStatus = "cancelled";
+      order.awaitingPayment = false;
+      order.statusHistory.push({
+        status: "cancelled",
+        at: new Date(),
+        note: "Payment could not be started",
+      } as never);
+      for (const item of order.items) {
+        await ProductModel.updateOne(
+          { _id: item.productId },
+          { $inc: { stock: item.quantity } },
+          { session: dbSession },
+        );
+      }
+      order.stockRestored = true;
+      await order.save({ session: dbSession });
+    });
+  } finally {
+    await dbSession.endSession();
   }
 }
 
@@ -143,6 +272,8 @@ export async function listMyOrders(
   userId: string,
   query: { page: number; limit: number; status?: string },
 ) {
+  await releaseStaleOnlineOrders(userId);
+
   const filter: Record<string, unknown> = { customerId: userId };
   if (query.status) filter.orderStatus = query.status;
 
@@ -156,57 +287,26 @@ export async function listMyOrders(
     .limit(query.limit)
     .lean();
 
-  const data = orders.map((o) => ({
-    _id: o._id,
-    orderNumber: o.orderNumber,
-    store: { _id: o.storeId, name: o.storeName },
-    items: o.items.map((i) => ({ ...i, lineTotal: fromCents(toCents(i.price) * i.quantity) })),
-    subtotal: o.subtotal,
-    discount: o.discount,
-    deliveryCharge: o.deliveryCharge,
-    total: o.total,
-    delivery: o.delivery,
-    paymentMethod: o.paymentMethod,
-    paymentStatus: o.paymentStatus,
-    orderStatus: o.orderStatus,
-    statusHistory: o.statusHistory,
-    refundNeeded: o.refundNeeded,
-    createdAt: o.createdAt,
-  }));
-
-  return { data, meta: { page, limit: query.limit, total, totalPages } };
+  return {
+    data: orders.map((o) => mapOrder(o as unknown as Record<string, unknown>)),
+    meta: { page, limit: query.limit, total, totalPages },
+  };
 }
 
 export async function getMyOrder(userId: string, orderId: string) {
   if (!mongoose.isValidObjectId(orderId)) throw new AppError(404, "Order not found.");
   const o = await OrderModel.findOne({ _id: orderId, customerId: userId }).lean();
   if (!o) throw new AppError(404, "Order not found.");
-  return {
-    _id: o._id,
-    orderNumber: o.orderNumber,
-    store: { _id: o.storeId, name: o.storeName },
-    items: o.items.map((i) => ({ ...i, lineTotal: fromCents(toCents(i.price) * i.quantity) })),
-    subtotal: o.subtotal,
-    discount: o.discount,
-    deliveryCharge: o.deliveryCharge,
-    total: o.total,
-    delivery: o.delivery,
-    paymentMethod: o.paymentMethod,
-    paymentStatus: o.paymentStatus,
-    orderStatus: o.orderStatus,
-    statusHistory: o.statusHistory,
-    refundNeeded: o.refundNeeded,
-    createdAt: o.createdAt,
-  };
+  return mapOrder(o as unknown as Record<string, unknown>);
 }
 
 export async function cancelMyOrder(userId: string, orderId: string) {
   if (!mongoose.isValidObjectId(orderId)) throw new AppError(404, "Order not found.");
 
-  const session = await mongoose.startSession();
+  const dbSession = await mongoose.startSession();
   try {
-    await session.withTransaction(async () => {
-      const order = await OrderModel.findOne({ _id: orderId, customerId: userId }).session(session);
+    await dbSession.withTransaction(async () => {
+      const order = await OrderModel.findOne({ _id: orderId, customerId: userId }).session(dbSession);
       if (!order) throw new AppError(404, "Order not found.");
 
       if (order.orderStatus !== "pending" && order.orderStatus !== "confirmed") {
@@ -221,7 +321,7 @@ export async function cancelMyOrder(userId: string, orderId: string) {
           await ProductModel.updateOne(
             { _id: item.productId },
             { $inc: { stock: item.quantity } },
-            { session },
+            { session: dbSession },
           );
         }
         order.stockRestored = true;
@@ -231,15 +331,10 @@ export async function cancelMyOrder(userId: string, orderId: string) {
         order.refundNeeded = true;
       }
 
-      await order.save({ session });
+      await order.save({ session: dbSession });
     });
     return getMyOrder(userId, orderId);
   } finally {
-    await session.endSession();
+    await dbSession.endSession();
   }
 }
-
-
-
-
-
