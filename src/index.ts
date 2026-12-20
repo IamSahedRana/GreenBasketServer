@@ -7,13 +7,14 @@ import { auth } from "./lib/auth.js";
 import { ensureDb } from "./middleware/ensure-db.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFound } from "./middleware/not-found.js";
+import { webhook } from "./modules/payments/payments.controller.js";
 import { apiRouter } from "./routes/index.js";
 
 const app = express();
 
 app.use(helmet());
 
-// Payments router will be mounted here before cors (express.urlencoded, no session).
+app.post("/api/payments/webhook", express.raw({ type: "application/json" }), webhook);
 
 app.use(
   cors({
