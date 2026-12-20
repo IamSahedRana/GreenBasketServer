@@ -205,7 +205,6 @@ export async function cancelMyOrder(userId: string, orderId: string) {
 
   const session = await mongoose.startSession();
   try {
-    let result: Awaited<ReturnType<typeof getMyOrder>> | null = null;
     await session.withTransaction(async () => {
       const order = await OrderModel.findOne({ _id: orderId, customerId: userId }).session(session);
       if (!order) throw new AppError(404, "Order not found.");
@@ -233,25 +232,8 @@ export async function cancelMyOrder(userId: string, orderId: string) {
       }
 
       await order.save({ session });
-      result = {
-        _id: order._id,
-        orderNumber: order.orderNumber,
-        store: { _id: order.storeId, name: order.storeName },
-        items: order.items.map((i) => ({ ...i, lineTotal: fromCents(toCents(i.price) * i.quantity) })),
-        subtotal: order.subtotal,
-        discount: order.discount,
-        deliveryCharge: order.deliveryCharge,
-        total: order.total,
-        delivery: order.delivery,
-        paymentMethod: order.paymentMethod,
-        paymentStatus: order.paymentStatus,
-        orderStatus: order.orderStatus,
-        statusHistory: order.statusHistory,
-        refundNeeded: order.refundNeeded,
-        createdAt: order.createdAt,
-      } as Awaited<ReturnType<typeof getMyOrder>>;
     });
-    return result!;
+    return getMyOrder(userId, orderId);
   } finally {
     await session.endSession();
   }
