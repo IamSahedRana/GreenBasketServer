@@ -10,6 +10,7 @@ import { managerProductRouter } from "../modules/manager/product.routes.js";
 import { managerStatsRouter } from "../modules/manager/stats.routes.js";
 import { managerStoreRouter } from "../modules/manager/store.routes.js";
 import { orderRouter } from "../modules/orders/order.routes.js";
+import { customerRouter } from "../modules/customer/stats.routes.js";
 import { paymentsRouter } from "../modules/payments/payments.routes.js";
 import { publicRouter } from "../modules/public/public.routes.js";
 import { profileRouter } from "../modules/public/profile.routes.js";
@@ -29,6 +30,8 @@ apiRouter.use("/manager/orders", managerOrderRouter);
 apiRouter.use("/manager/store", managerStoreRouter);
 apiRouter.use("/cart", cartRouter);
 apiRouter.use("/orders", orderRouter);
+apiRouter.use("/customer", customerRouter);
 apiRouter.use("/payments", paymentsRouter);
 apiRouter.use("/profile", profileRouter);
 apiRouter.use("/uploads", uploadRouter);
+
