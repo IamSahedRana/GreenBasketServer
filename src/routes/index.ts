@@ -1,4 +1,5 @@
 ﻿import { Router } from "express";
+import { aiRouter } from "../modules/ai/ai.routes.js";
 import { adminCategoryRouter } from "../modules/admin/category.routes.js";
 import { adminStoreRouter } from "../modules/admin/store.routes.js";
 import { adminManagerRouter } from "../modules/admin/manager.routes.js";
@@ -19,6 +20,7 @@ import { uploadRouter } from "../modules/uploads/upload.routes.js";
 export const apiRouter = Router();
 
 apiRouter.use("/", publicRouter);
+apiRouter.use("/ai", aiRouter);
 apiRouter.use("/admin/categories", adminCategoryRouter);
 apiRouter.use("/admin/stores", adminStoreRouter);
 apiRouter.use("/admin/managers", adminManagerRouter);
