@@ -1,7 +1,123 @@
-# GreenBasket Server
+﻿# GreenBasket (Server)
 
-Express + TypeScript API for GreenBasket.
+GreenBasket server is an Express + TypeScript API for the GreenBasket grocery platform. It handles authentication, catalog data, carts, orders, Stripe payments, role-based admin/manager/customer operations, uploads, and the AI shopping assistant.
 
-- Live API: (add deployed URL)
-- Client: https://github.com/IamSahedRana/GreenBasket
-- Run locally: `npm install`, copy `.env.example` to `.env`, then `npm run dev`
+## Live URL
+- TODO: add deployed server URL
+
+## Features
+### Public / customer
+- Public catalog APIs: categories, stores, products list/detail
+- Auth via Better Auth (email/password + optional Google)
+- Cart API (single-store cart, quantity/stock validation)
+- Order creation with server-side total recalculation
+- Stripe Checkout session creation, confirm/abandon handlers, and webhook settlement
+- Customer order history/detail/cancel
+- Customer stats and AI assistant endpoint
+
+### Store manager
+- Store-scoped product CRUD
+- Store-scoped order list/detail/status updates
+- Manager stats and own-store profile endpoint
+
+### Admin
+- Category CRUD
+- Store create/list/update/assign manager
+- Manager list/details
+- Platform stats and transaction list
+
+## Tech Stack
+- Node.js, Express 5, TypeScript (ESM)
+- MongoDB, Mongoose, Better Auth (MongoDB adapter)
+- Stripe, Zod, Multer, Nodemailer
+- Google GenAI (Gemini) for assistant
+
+## NPM Packages
+### Dependencies
+- @google/genai
+- better-auth
+- cors
+- dotenv
+- express
+- helmet
+- mongodb
+- mongoose
+- multer
+- nodemailer
+- stripe
+- zod
+
+### Dev dependencies
+- @types/cors
+- @types/express
+- @types/multer
+- @types/node
+- @types/nodemailer
+- tsx
+- typescript
+
+## Environment Variables
+Create `green-basket-server/.env` (see `.env.example`).
+
+| Variable | Required | Description |
+|---|---|---|
+| `PORT` | No | API port (default `5000`). |
+| `MONGODB_URI` | Yes | MongoDB connection string. |
+| `BETTER_AUTH_SECRET` | Yes | Secret used by Better Auth. |
+| `BETTER_AUTH_URL` | Yes | Base URL of the client app used by Better Auth trusted origins/callbacks. |
+| `CLIENT_URL` | Yes | Allowed client origin for CORS. |
+| `SERVER_URL` | Yes | Public server base URL. |
+| `GOOGLE_CLIENT_ID` | Optional | Google OAuth client ID. |
+| `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret. |
+| `STRIPE_SECRET_KEY` | Optional | Stripe secret key (required for Stripe checkout). |
+| `STRIPE_WEBHOOK_SECRET` | Optional | Stripe webhook signing secret (required for webhook verification). |
+| `GEMINI_API_KEY` | Optional | Gemini API key for AI assistant. |
+| `GEMINI_MODEL` | Optional | Gemini model (default `gemini-2.0-flash`). |
+| `IMGBB_API_KEY` | Optional | imgbb key for image uploads. |
+| `SMTP_USER` | Optional | SMTP user for email (password reset). |
+| `SMTP_PASS` | Optional | SMTP password/app password. |
+| `ADMIN_EMAIL` | Optional | Admin email for `npm run seed:admin`. |
+| `ADMIN_PASSWORD` | Optional | Admin password for `npm run seed:admin`. |
+
+## Local Setup
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Create `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+3. Fill env values (MongoDB, Better Auth, Stripe, etc.).
+4. Start the dev server:
+   ```bash
+   npm run dev
+   ```
+5. (Optional) Seed demo data:
+   ```bash
+   npm run seed
+   npm run seed:admin
+   ```
+
+## Scripts
+- `npm run dev` - start API with `tsx watch`
+- `npm run build` - compile TypeScript
+- `npm run start` - run compiled server
+- `npm run seed` - seed demo stores/categories/products/users
+- `npm run seed:admin` - create/promote admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`
+
+## Seeded Demo Accounts
+- Admin: `ADMIN_EMAIL` / `ADMIN_PASSWORD` (from `.env`, created by `npm run seed:admin`)
+- Manager: `manager1@greenbasket.test` / `Manager@123`
+- Manager: `manager2@greenbasket.test` / `Manager@123`
+- Manager: `manager3@greenbasket.test` / `Manager@123`
+- Customer: `customer@greenbasket.test` / `Customer@123`
+
+## Deployment Notes
+- Deploy as two Vercel projects: `green-basket-client` and `green-basket-server`.
+- Set `CLIENT_URL` to the deployed client URL and keep CORS restricted to that origin.
+- Set `BETTER_AUTH_URL` to the deployed client URL used by auth flows; configure Google OAuth redirect URI in Google Console to match the Better Auth callback for your deployment.
+- Stripe webhook endpoint: `https://<your-server-domain>/api/payments/webhook`.
+- Stripe webhook events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`.
+- The webhook route uses raw body verification (`express.raw`) before JSON parsing; keep this order in deployment.
+- Use USD prices and Stripe test mode for assignment/demo.
