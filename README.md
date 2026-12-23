@@ -3,7 +3,7 @@
 The backend API for **GreenBasket**, a full-stack grocery e-commerce platform. This service powers authentication, catalog management, carts, orders, Stripe payments, role-based dashboards, image uploads, and the AI shopping assistant.
 
 - **Client Repo:** [GreenBasket (Client)](https://github.com/IamSahedRana/GreenBasket)
-- **Live API:** _Add deployed server URL_
+- **Live API:** https://green-basket-server-five.vercel.app/
 
 ## Features
 
