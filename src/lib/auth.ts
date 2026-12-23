@@ -16,6 +16,12 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 6,
   },
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ["google"],
+    },
+  },
   socialProviders:
     env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? {
