@@ -1,6 +1,5 @@
 import { Router } from "express";
 import multer from "multer";
-import { requireAuth } from "../../middleware/require-auth.js";
 import { AppError } from "../../lib/errors.js";
 import { ok } from "../../lib/respond.js";
 import { uploadImage } from "../../lib/imgbb.js";
@@ -18,7 +17,7 @@ const upload = multer({
 
 export const uploadRouter = Router();
 
-uploadRouter.post("/", requireAuth, (req, res, next) => {
+uploadRouter.post("/", (req, res, next) => {
   upload.single("image")(req, res, (err: unknown) => {
     if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
       return next(new AppError(400, "Image must be 2 MB or smaller."));
