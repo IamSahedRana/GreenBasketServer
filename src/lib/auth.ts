@@ -3,9 +3,13 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { env } from "../config/env.js";
 import { client, db } from "../config/mongo-client.js";
 
+const trustedOrigins = Array.from(
+  new Set([env.CLIENT_URL, env.BETTER_AUTH_URL, env.SERVER_URL].filter(Boolean)),
+);
+
 export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
-  trustedOrigins: [env.CLIENT_URL],
+  trustedOrigins,
   database: mongodbAdapter(db, { client }),
   // autoSignIn stays on so duplicate sign-up returns a clear error.
   emailAndPassword: {
